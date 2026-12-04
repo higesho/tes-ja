@@ -110,6 +110,14 @@ static void Type08(const uint8_t *s, const uint8_t *e, uint8_t *out, int n)
 #undef FILL
 }
 
+/* pics.bin の名前の欄は 13 バイト。13 字の名前（「_SCROLL03.IMG」など）は終わりの 0 が無いので、欄の長さで切って比べる */
+static int NameEq(const uint8_t *field, const char *name)
+{
+    char b[14];
+    memcpy(b, field, 13); b[13] = 0;
+    return !lstrcmpiA(b, name);
+}
+
 /* 名前の差分があれば、新しい中身（malloc）を返す。なければ NULL */
 uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *outn)
 {
@@ -121,7 +129,7 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
     cnt = *(uint32_t *)(g_pics + 4);
     for (k = 0; k < cnt && p + 21 <= g_picsize; k++) {
         uint16_t pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19);
-        if (!lstrcmpiA((const char *)g_pics + p, name)) { hit = 1; break; }
+        if (NameEq(g_pics + p, name)) { hit = 1; break; }
         p += 21 + pw * ph;
     }
     if (!hit) return NULL;
@@ -150,7 +158,7 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
         int pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19), r;
         const uint8_t *s = g_pics + p + 21;
         p += 21 + pw * ph;
-        if (lstrcmpiA(nm, name)) continue;
+        if (!NameEq((const uint8_t *)nm, name)) continue;
         /* 画素は元の絵との XOR（原作の画素そのものは持たない） */
         for (r = 0; r < ph; r++)
             if (y + r < h && x + pw <= w) {
@@ -181,7 +189,7 @@ int Img_Has(const char *name)
     cnt = *(uint32_t *)(g_pics + 4);
     for (k = 0; k < cnt && p + 21 <= g_picsize; k++) {
         uint16_t pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19);
-        if (!lstrcmpiA((const char *)g_pics + p, name)) return 1;
+        if (NameEq(g_pics + p, name)) return 1;
         p += 21 + pw * ph;
     }
     return 0;

@@ -209,6 +209,9 @@ static int ImgKeyHas(const char *b)
 
 static FILE *__cdecl MyFopen(const char *path, const char *mode)
 {
+#ifdef ARJP_TEST
+    if (g_test && path) LogF("fopen %s %s", path, mode);
+#endif
     if (path && _strnicmp(path, g_datadir, lstrlenA(g_datadir))) {
         const char *b = BaseName(path);
         FILE *f = NULL;
@@ -220,6 +223,9 @@ static FILE *__cdecl MyFopen(const char *path, const char *mode)
             uint8_t *d = ReadAll(path, &sz), *nb;
             wsprintfA(key, "_%s", b);
             if (d && (nb = Img_Patch(key, d, sz, &nsz)) != NULL) { f = TempFile(nb, nsz); free(nb); LogF("絵を差し替えて渡す: %s", b); }
+#ifdef ARJP_TEST
+            if (g_test) LogF("ばらの絵 %s d=%p sz=%u f=%p", b, d, d ? sz : 0, f);
+#endif
             free(d);
         }
         else if (g_spells && (!lstrcmpiA(b, "SPELLSG.65") || !lstrcmpiA(b, "SPELLS.LST"))) f = OpenSpells(path);

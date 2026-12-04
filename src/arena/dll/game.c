@@ -9,6 +9,7 @@
 #define A_DRAWLINE   0x09E0A   /* 1 行描く AX=x BX=y DS:SI */
 #define A_WRAP       0x1633F   /* 折り返し DS:SI、1 行 [137E] バイト */
 #define A_FILTER     0x1C008   /* テンプレートの字の選別: cmp [si],7A / jbe（→ jmp にして 0x7B 以上も通す） */
+#define A_QCOLON     0x22594   /* 職業の問い: mov al,':' / repne scasb で問いの終わり（"Do you:"）を探してから答えの印 '(' を読む */
 #define DG_SEG       0x3BA0    /* DGROUP の相対セグメント */
 /* DGROUP 内の変数 */
 #define V_COLOR      0x9288
@@ -454,6 +455,13 @@ void Game_Tick(void)
         PutCB(base + A_DRAWLINE, cbD);
         PutCB(base + A_WRAP, cbR);
         wr8(base + A_FILTER + 3, 0xEB);
+    }
+    {   /* 日本語の問いには半角の ':' が無く、ずっと先の ':' まで読み進んで次の問いまで出てしまう。
+           探す字を改行にする（問いの文には '(' が無いので、その先の最初の '(' が答え a の印になる） */
+        static const uint8_t q0[] = { 0xB0, 0x3A, 0xB9, 0xE8, 0xFD, 0xF2, 0xAE };
+        if (rd8(base + A_QCOLON + 1) == 0x0A) ;
+        else if (!memcmp(lin(base + A_QCOLON), q0, sizeof q0)) wr8(base + A_QCOLON + 1, 0x0A);
+        else LogF("問いの ':' を探す所が見つからない");
     }
     LogF("ACD を発見 PSP=%04X 先頭=%05X", psp, base);
 }
