@@ -1,24 +1,48 @@
-/* The Elder Scrolls: Arena 日本語化 DLL（GOG 版 DOSBox 0.74-2 に winmm.dll として読ませる） */
+/* The Elder Scrolls: Arena 日本語化 DLL（DOSBox に winmm.dll として読ませる。GOG 版・Steam 版） */
 #pragma once
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
 
-/* ---- DOSBox 0.74-2 (GOG, md5 2318a4462513382c45298be63ec007d8) の内部 ---- */
+/* ---- DOSBox の内部の番地。版ごとの表は main.c（CheckHost が合う版を選ぶ） ---- */
+typedef struct DbxAddr {
+    const char *name;
+    uint32_t cbtable;       /* CallBack_Handlers[128] */
+    uint32_t regs;          /* cpu_regs: eax ecx edx ebx esp ebp esi edi, eip, flags */
+    uint32_t segval;        /* Segs.val[] */
+    uint32_t segstep;       /* Segs.val の 1 つの大きさ（0.74-2 は Bit16u、0.74 は Bitu） */
+    uint32_t segphys;       /* Segs.phys[] */
+    uint32_t membase;       /* HostPt MemBase */
+    uint32_t int21;         /* DOS_21Handler */
+    uint32_t loopcall;      /* Normal_Loop: call [eax*4+CallBack_Handlers] */
+    uint32_t memwriteb;     /* void mem_writeb(PhysPt, Bit8u) */
+    uint32_t memreadb;      /* Bit8u mem_readb(PhysPt) */
+    uint32_t iat_fopen;     /* msvcrt!fopen の IAT */
+    uint32_t memalloc;      /* MEM_Init: mov [MemBase], eax */
+    /* render（render.h の Render_t）と関数。hires.c が使う */
+    uint32_t r_srcw, r_srch, r_outmode, r_cachepitch, r_cacheread, r_lut;
+    uint32_t aspect;        /* scalerAspect[] */
+    uint32_t gstart;        /* GFX_StartUpdate */
+    uint32_t gstart_flag;   /* GFX_StartUpdate の最初の cmp byte [..],0 の番地 */
+    uint32_t callend;       /* RENDER_EndUpdate の call GFX_EndUpdate */
+    uint32_t gend;          /* GFX_EndUpdate */
+} DbxAddr;
+extern const DbxAddr *g_dbx;
+
 typedef uint32_t (*CB_Handler)(void);
-#define DBX_CBTABLE     ((CB_Handler *)0x75B460)   /* CallBack_Handlers[128] */
+#define DBX_CBTABLE     ((CB_Handler *)g_dbx->cbtable)
 #define DBX_CBMAX       128
-#define DBX_REGS        ((volatile uint32_t *)0x75B1E0) /* eax ecx edx ebx esp ebp esi edi */
-#define DBX_EIP         (*(volatile uint32_t *)0x75B200)
-#define DBX_FLAGS       (*(volatile uint32_t *)0x75B204)
-#define DBX_SEGVAL(i)   (((volatile uint16_t *)0x75B100)[i])   /* 0.74-2 は Bit16u val[8] */
-#define DBX_SEGPHYS(i)  (((volatile uint32_t *)0x75B110)[i])
-#define DBX_MEMBASE     (*(uint8_t **)0x1D4A380)
-#define DBX_INT21       0x4B2350                    /* DOS_21Handler */
-#define DBX_LOOPCALL    0x4017EA                    /* Normal_Loop: call [eax*4+CallBack_Handlers] */
-#define DBX_MEMWRITEB   0x4F67A0                    /* void mem_writeb(PhysPt, Bit8u) */
-#define DBX_IAT_FOPEN   0x243198C                   /* msvcrt!fopen の IAT */
-#define DBX_MEMREADB    0x4F64B0                    /* Bit8u mem_readb(PhysPt) */
+#define DBX_REGS        ((volatile uint32_t *)g_dbx->regs)
+#define DBX_EIP         (DBX_REGS[8])
+#define DBX_FLAGS       (DBX_REGS[9])
+#define DBX_SEGVAL(i)   (*(volatile uint16_t *)(g_dbx->segval + (i) * g_dbx->segstep))
+#define DBX_SEGPHYS(i)  (((volatile uint32_t *)g_dbx->segphys)[i])
+#define DBX_MEMBASE     (*(uint8_t **)g_dbx->membase)
+#define DBX_INT21       (g_dbx->int21)
+#define DBX_LOOPCALL    (g_dbx->loopcall)
+#define DBX_MEMWRITEB   (g_dbx->memwriteb)
+#define DBX_IAT_FOPEN   (g_dbx->iat_fopen)
+#define DBX_MEMREADB    (g_dbx->memreadb)
 typedef void (__cdecl *MemWriteB)(uint32_t, uint32_t);
 typedef uint32_t (__cdecl *MemReadB)(uint32_t);
 #define vwr8(a, v) (((MemWriteB)DBX_MEMWRITEB)((a), (v)))

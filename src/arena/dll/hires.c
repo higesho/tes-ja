@@ -6,18 +6,18 @@
 #include "arenajp.h"
 #include <stdlib.h>
 
-/* ---- DOSBox 0.74-2 の render（render.h の Render_t）と関数 ---- */
-#define R_SRC_WIDTH     (*(volatile uint32_t *)0x1EF1670)
-#define R_SRC_HEIGHT    (*(volatile uint32_t *)0x1EF1678)
-#define R_OUTMODE       (*(volatile uint32_t *)0x1EF16BC)   /* 0=8 1=15 2=16 3=32 */
-#define R_CACHEPITCH    (*(volatile uint32_t *)0x1EF16E4)
-#define R_CACHEREAD     (*(uint8_t * volatile *)0x1EF16E8)
-#define R_LUT16         ((volatile uint16_t *)0x1EF1AF8)
-#define R_LUT32         ((volatile uint32_t *)0x1EF1AF8)
-#define SCALER_ASPECT   ((volatile uint8_t *)0x23FC1C0)
-#define GFX_STARTUPDATE 0x51FEE0
-#define CALL_ENDUPDATE  0x5164C4                            /* call GFX_EndUpdate（RENDER_EndUpdate の中） */
-#define GFX_ENDUPDATE   0x520390
+/* ---- DOSBox の render（render.h の Render_t）と関数。番地は版ごとの表（arenajp.h の DbxAddr） ---- */
+#define R_SRC_WIDTH     (*(volatile uint32_t *)g_dbx->r_srcw)
+#define R_SRC_HEIGHT    (*(volatile uint32_t *)g_dbx->r_srch)
+#define R_OUTMODE       (*(volatile uint32_t *)g_dbx->r_outmode)   /* 0=8 1=15 2=16 3=32 */
+#define R_CACHEPITCH    (*(volatile uint32_t *)g_dbx->r_cachepitch)
+#define R_CACHEREAD     (*(uint8_t * volatile *)g_dbx->r_cacheread)
+#define R_LUT16         ((volatile uint16_t *)g_dbx->r_lut)
+#define R_LUT32         ((volatile uint32_t *)g_dbx->r_lut)
+#define SCALER_ASPECT   ((volatile uint8_t *)g_dbx->aspect)
+#define GFX_STARTUPDATE (g_dbx->gstart)
+#define CALL_ENDUPDATE  (g_dbx->callend)                            /* call GFX_EndUpdate（RENDER_EndUpdate の中） */
+#define GFX_ENDUPDATE   (g_dbx->gend)
 
 typedef int (__cdecl *StartFn)(uint8_t **, uint32_t *);
 typedef void (__cdecl *EndFn)(const uint16_t *);
@@ -716,10 +716,11 @@ static void __cdecl MyEnd(const uint16_t *changed)
 
 int Hires_Install(const char *fontpath)
 {
-    static const uint8_t s0[] = { 0x83, 0xEC, 0x1C, 0x80, 0x3D, 0x31, 0x23, 0xEF, 0x01, 0x00 };
+    uint8_t s0[10] = { 0x83, 0xEC, 0x1C, 0x80, 0x3D, 0, 0, 0, 0, 0x00 };
     uint8_t *p = (uint8_t *)GFX_STARTUPDATE, *q = (uint8_t *)CALL_ENDUPDATE, *t;
     uint32_t size;
     DWORD old;
+    *(uint32_t *)(s0 + 5) = g_dbx->gstart_flag;
     if (memcmp(p, s0, sizeof s0) || q[0] != 0xE8 ||
         (uint32_t)(q + 5 + *(int32_t *)(q + 1)) != GFX_ENDUPDATE) return 0;
     g_font16 = ReadAll(fontpath, &size);

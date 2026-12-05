@@ -107,21 +107,49 @@ static __declspec(naked) void DispatchStub(void)
     }
 }
 
-static int CheckHost(void)
+/* 対応する DOSBox の版 */
+static const DbxAddr g_builds[] = {
+    /* GOG 版: DOSBox 0.74-2.1（md5 2318a4462513382c45298be63ec007d8） */
+    { "GOG DOSBox 0.74-2.1",
+      0x75B460, 0x75B1E0, 0x75B100, 2, 0x75B110, 0x1D4A380, 0x4B2350, 0x4017EA, 0x4F67A0, 0x4F64B0, 0x243198C, 0x4F7C9C,
+      0x1EF1670, 0x1EF1678, 0x1EF16BC, 0x1EF16E4, 0x1EF16E8, 0x1EF1AF8, 0x23FC1C0, 0x51FEE0, 0x1EF2331, 0x5164C4, 0x520390 },
+    /* Steam 版: DOSBox 0.74（md5 33294e0a8b970b8de45ce446e2add783） */
+    { "Steam DOSBox 0.74",
+      0x74B440, 0x74B1C0, 0x74B0E0, 4, 0x74B100, 0x1D3A1A0, 0x4AF970, 0x4012A9, 0x4EC7D0, 0x4EC4E0, 0x2421984, 0x4EDD0C,
+      0x1EE1C20, 0x1EE1C28, 0x1EE1C6C, 0x1EE1C94, 0x1EE1C98, 0x1EE20A8, 0x23EC710, 0x516F60, 0x1EE28C1, 0x50D294, 0x517430 },
+};
+const DbxAddr *g_dbx = &g_builds[0];
+
+/* 命令の中の番地も含めて、その版の DOSBox かどうかを確かめる */
+static int MatchBuild(const DbxAddr *a)
 {
-    static const uint8_t loopcall[] = { 0xFF, 0x14, 0x85, 0x60, 0xB4, 0x75, 0x00 };
-    static const uint8_t int21[] = { 0x81, 0xEC, 0xCC, 0x06, 0x00, 0x00, 0x0F, 0xB6, 0x0D, 0xE1, 0xB1, 0x75, 0x00 };
-    static const uint8_t memalloc[] = { 0xA3, 0x80, 0xA3, 0xD4, 0x01 };
     static const uint8_t memwb[] = { 0x53, 0x83, 0xEC, 0x18, 0x8B, 0x5C, 0x24, 0x20, 0x8B, 0x54, 0x24, 0x24 };
-    HMODULE hexe = GetModuleHandleA(NULL);
-    if ((uintptr_t)hexe != 0x400000) return 0;
+    uint8_t loopcall[7] = { 0xFF, 0x14, 0x85 };
+    uint8_t int21[13] = { 0x81, 0xEC, 0xCC, 0x06, 0x00, 0x00, 0x0F, 0xB6, 0x0D };
+    uint8_t memalloc[5] = { 0xA3 };
+    HMODULE crt = GetModuleHandleA("msvcrt.dll");
+    *(uint32_t *)(loopcall + 3) = a->cbtable;
+    *(uint32_t *)(int21 + 9) = a->regs + 1;    /* movzx ecx, byte [AH] */
+    *(uint32_t *)(memalloc + 1) = a->membase;
     __try {
-        if (memcmp((void *)DBX_LOOPCALL, loopcall, sizeof loopcall)) return 0;
-        if (memcmp((void *)DBX_INT21, int21, sizeof int21)) return 0;
-        if (memcmp((void *)0x4F7C9C, memalloc, sizeof memalloc)) return 0;
-        if (memcmp((void *)DBX_MEMWRITEB, memwb, sizeof memwb)) return 0;
+        if (memcmp((void *)a->loopcall, loopcall, sizeof loopcall)) return 0;
+        if (memcmp((void *)a->int21, int21, sizeof int21)) return 0;
+        if (memcmp((void *)a->memalloc, memalloc, sizeof memalloc)) return 0;
+        if (memcmp((void *)a->memwriteb, memwb, sizeof memwb)) return 0;
+        if (!crt || *(void **)a->iat_fopen != (void *)GetProcAddress(crt, "fopen")) return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     return 1;
+}
+
+static int CheckHost(void)
+{
+    int i;
+    HMODULE hexe = GetModuleHandleA(NULL);
+    if ((uintptr_t)hexe != 0x400000) return 0;
+    for (i = 0; i < (int)(sizeof g_builds / sizeof g_builds[0]); i++) {
+        if (MatchBuild(&g_builds[i])) { g_dbx = &g_builds[i]; LogF("%s", g_dbx->name); return 1; }
+    }
+    return 0;
 }
 
 static void InstallHook(void)

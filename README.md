@@ -1,7 +1,7 @@
 # エルダースクロールズ シリーズ 日本語化プロジェクト
 
 エルダースクロールズ（The Elder Scrolls）シリーズの初期の作品を日本語で遊べるようにする、非公式のファンメイド日本語化プロジェクトです。
-GOG.com で販売されている DOS 版を対象にしています。
+GOG.com と Steam で販売されている DOS 版を対象にしています。
 開発元・販売元とは関係ありません。
 
 - サイト（作品の紹介・入れ方）: https://higesho.github.io/tes-ja/
@@ -12,8 +12,8 @@ GOG.com で販売されている DOS 版を対象にしています。
 
 | 作品 | 状態 | ダウンロード |
 |---|---|---|
-| アリーナ（The Elder Scrolls: Arena） | 公開中 | [Arena_JP.zip](https://github.com/higesho/tes-ja/releases/tag/arena-v1.6) |
-| ダガーフォール（The Elder Scrolls II: Daggerfall） | 公開中 | [Daggerfall_JP.zip](https://github.com/higesho/tes-ja/releases/tag/daggerfall-v1.4) |
+| アリーナ（The Elder Scrolls: Arena） | 公開中 | [Arena_JP.zip（GOG.com 版）・Arena_JP_Steam.zip（Steam 版）](https://github.com/higesho/tes-ja/releases/tag/arena-v1.7) |
+| ダガーフォール（The Elder Scrolls II: Daggerfall） | 公開中 | [Daggerfall_JP.zip（GOG.com 版）・Daggerfall_JP_Steam.zip（Steam 版）](https://github.com/higesho/tes-ja/releases/tag/daggerfall-v1.5) |
 | ダガーフォール Daggerfall Unity 1.1.1 日本語化 | 公開中 | [DaggerfallUnity_JP.zip](https://github.com/higesho/tes-ja/releases/tag/daggerfall-unity-v1.0) |
 
 入れ方と外し方は、サイトの各作品のページをご覧ください。

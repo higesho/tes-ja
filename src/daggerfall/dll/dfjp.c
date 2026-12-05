@@ -1,5 +1,5 @@
 /*
- * The Elder Scrolls II: Daggerfall 日本語化（GOG 版 DOSBox 0.74-2.1 用）
+ * The Elder Scrolls II: Daggerfall 日本語化（GOG 版 DOSBox 0.74-2.1・Steam 版 DOSBox 0.74 用）
  * DOSBOX\winmm.dll として置く（足すだけ、消せば英語に戻る）。winmm の関数は全部 System の winmm.dll へ回す。
  *
  * - DOSBox の fopen/fread/fseek/ftell/fclose を横取りし、文章のファイル（TEXT.RSC・本・クエストなど）を
@@ -20,23 +20,69 @@
 
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef int16_t s16;
 
-/* ===================== DOSBox 0.74-2.1（GOG, md5 2318a446）の番地 ===================== */
-#define DB_LOOPCALL       0x004017eau  /* Normal_Loop: call [eax*4+CallBack_Handlers] */
-#define DB_CB_HANDLERS    0x0075b460u  /* CallBack_Handlers[128] */
-#define DB_CB_ILLEGAL     0x00415e30u  /* illegal_handler */
-#define DB_REGS           0x0075b1e0u  /* cpu_regs: eax ecx edx ebx esp ebp esi edi, eip, flags */
-#define DB_SEGPHYS        0x0075b110u  /* Segs.phys[es cs ss ds fs gs] */
-#define DB_MEMBASE        0x01d4a380u  /* HostPt MemBase */
-#define DB_MEMPAGES       0x01d4a3c8u  /* memory.pages */
-#define DB_PAGING_CR3     0x0075b6ccu  /* paging.base.addr */
-#define DB_TLB_READ       0x0075b6d0u  /* paging.tlb.read[1M] */
-#define DB_TLB_WRITE      0x00b5b6d0u
-#define DB_PAGING_ON      0x01b7bb14u  /* paging.enabled */
-#define IAT_FOPEN  0x0243198cu
-#define IAT_FREAD  0x0243199cu
-#define IAT_FSEEK  0x024319a8u
-#define IAT_FTELL  0x024319acu
-#define IAT_FCLOSE 0x02431974u
+/* ===================== DOSBox の番地（版ごとの表。check_dosbox が合う版を選ぶ） ===================== */
+typedef struct {
+    const char *name;
+    u32 loopcall;       /* Normal_Loop: call [eax*4+CallBack_Handlers] */
+    u32 cb_handlers;    /* CallBack_Handlers[128] */
+    u32 cb_illegal;     /* illegal_handler */
+    u32 regs;           /* cpu_regs: eax ecx edx ebx esp ebp esi edi, eip, flags */
+    u32 segphys;        /* Segs.phys[es cs ss ds fs gs] */
+    u32 membase;        /* HostPt MemBase */
+    u32 mempages;       /* memory.pages */
+    u32 paging_cr3;     /* paging.base.addr */
+    u32 tlb_read;       /* paging.tlb.read[1M] */
+    u32 tlb_write;
+    u32 paging_on;      /* paging.enabled */
+    u32 iat_fopen, iat_fread, iat_fseek, iat_ftell, iat_fclose;
+    u32 cache_read;     /* render.scale.cacheRead（今の行の写し） */
+    u32 render_line;    /* RENDER_DrawLine（関数ポインタ） */
+    u32 drawline_call1; /* VGA_DrawPart の call [RENDER_DrawLine] */
+    u32 drawline_call2;
+    u32 lines_done;     /* vga.draw.lines_done（今の行） */
+    u32 out_pitch;      /* render.scale.outPitch */
+    u32 line_handler;   /* render.scale.lineHandler（次が linePalHandler） */
+    u32 out_write;      /* render.scale.outWrite */
+    u32 pal_lut;        /* render.pal.lut（色番号 → 出力の色） */
+} DbxAddr;
+static const DbxAddr dbx_builds[] = {
+    /* GOG 版: DOSBox 0.74-2.1（md5 2318a4462513382c45298be63ec007d8） */
+    { "GOG DOSBox 0.74-2.1", 0x004017ea, 0x0075b460, 0x00415e30, 0x0075b1e0, 0x0075b110, 0x01d4a380, 0x01d4a3c8,
+      0x0075b6cc, 0x0075b6d0, 0x00b5b6d0, 0x01b7bb14,
+      0x0243198c, 0x0243199c, 0x024319a8, 0x024319ac, 0x02431974,
+      0x01ef16e8, 0x01ef1650, 0x0051182b, 0x00511939, 0x01d15504, 0x01ef16dc, 0x01ef16c8, 0x01ef16e0, 0x01ef1af8 },
+    /* Steam 版: DOSBox 0.74（md5 33294e0a8b970b8de45ce446e2add783） */
+    { "Steam DOSBox 0.74", 0x004012a9, 0x0074b440, 0x00416050, 0x0074b1c0, 0x0074b100, 0x01d3a1a0, 0x01d3a1e8,
+      0x0074b6ac, 0x0074b6b0, 0x00b4b6b0, 0x01b6baf4,
+      0x02421984, 0x02421994, 0x024219a0, 0x024219a4, 0x0242196c,
+      0x01ee1c98, 0x01ee1c00, 0x005085eb, 0x005086f9, 0x01d05324, 0x01ee1c8c, 0x01ee1c78, 0x01ee1c90, 0x01ee20a8 },
+};
+static const DbxAddr *dbx = &dbx_builds[0];
+#define DB_LOOPCALL       (dbx->loopcall)
+#define DB_CB_HANDLERS    (dbx->cb_handlers)
+#define DB_CB_ILLEGAL     (dbx->cb_illegal)
+#define DB_REGS           (dbx->regs)
+#define DB_SEGPHYS        (dbx->segphys)
+#define DB_MEMBASE        (dbx->membase)
+#define DB_MEMPAGES       (dbx->mempages)
+#define DB_PAGING_CR3     (dbx->paging_cr3)
+#define DB_TLB_READ       (dbx->tlb_read)
+#define DB_TLB_WRITE      (dbx->tlb_write)
+#define DB_PAGING_ON      (dbx->paging_on)
+#define IAT_FOPEN         (dbx->iat_fopen)
+#define IAT_FREAD         (dbx->iat_fread)
+#define IAT_FSEEK         (dbx->iat_fseek)
+#define IAT_FTELL         (dbx->iat_ftell)
+#define IAT_FCLOSE        (dbx->iat_fclose)
+#define DB_CACHE_READ     (dbx->cache_read)
+#define DB_RENDER_LINE    (dbx->render_line)
+#define DB_DRAWLINE_CALL1 (dbx->drawline_call1)
+#define DB_DRAWLINE_CALL2 (dbx->drawline_call2)
+#define DB_LINES_DONE     (dbx->lines_done)
+#define DB_OUT_PITCH      (dbx->out_pitch)
+#define DB_LINE_HANDLER   (dbx->line_handler)
+#define DB_OUT_WRITE      (dbx->out_write)
+#define DB_PAL_LUT        (dbx->pal_lut)
 
 /* ===================== FALL.EXE（LE）の既定番地 ===================== */
 #define G_DRAWSTR   0x0012dbccu   /* eax=x edx=y ebx=文字列 */
@@ -309,7 +355,6 @@ static void hi_init(void)
 /* 14 ドットの字は 8 ドットより縦横に広く、8 ドットの字に点の無い行・列にも点を描く。字をやめたとき元の画面のその行が
    変わらないと DOSBox は描き直さず、14 ドットの点が残る。そこで、やめた字の 8 行ぶんの DOSBox の写し
    （render.scale.cacheRead）を崩して、次にその行を送るとき描き直させる */
-#define DB_CACHE_READ  0x01ef16e8u   /* render.scale.cacheRead（今の行の写し） */
 static s16 rd_x0[200], rd_x1[200];   /* 行ごとの描き直させる範囲 [x0, x1) */
 static void mark_redraw(const HiEnt *e)
 {
@@ -388,14 +433,6 @@ static void hi_add(s32 x, s32 y, u8 a, u8 b, u8 color)
 }
 
 /* ---- DOSBox の拡大処理への割り込み ---- */
-#define DB_RENDER_LINE    0x01ef1650u  /* RENDER_DrawLine（関数ポインタ） */
-#define DB_DRAWLINE_CALL1 0x0051182bu  /* VGA_DrawPart の call [RENDER_DrawLine] */
-#define DB_DRAWLINE_CALL2 0x00511939u
-#define DB_LINES_DONE     0x01d15504u  /* vga.draw.lines_done（今の行） */
-#define DB_OUT_PITCH      0x01ef16dcu  /* render.scale.outPitch */
-#define DB_LINE_HANDLER   0x01ef16c8u  /* render.scale.lineHandler（次が linePalHandler） */
-#define DB_OUT_WRITE      0x01ef16e0u  /* render.scale.outWrite */
-#define DB_PAL_LUT        0x01ef1af8u  /* render.pal.lut（色番号 → 出力の色） */
 typedef void (__cdecl *DrawLine_t)(const void *);
 static int out_unit;          /* 出力 1 点のバイト数（4 か 2）。0=まだ、-1=使えない */
 static int detect_tries;
@@ -881,6 +918,14 @@ static void hi_prune(void)
     }
 }
 
+/* 重ね描きで起きた例外の中身（ログに書く） */
+static u32 exc_code, exc_addr, exc_data;
+static void exc_note(EXCEPTION_POINTERS *ep)
+{
+    exc_code = ep->ExceptionRecord->ExceptionCode;
+    exc_addr = (u32)ep->ExceptionRecord->ExceptionAddress;
+    exc_data = ep->ExceptionRecord->NumberParameters > 1 ? (u32)ep->ExceptionRecord->ExceptionInformation[1] : 0;
+}
 static void __cdecl my_drawline(const u8 *src)
 {
     u8 *before = *(u8 **)DB_OUT_WRITE, *after;
@@ -944,7 +989,11 @@ static void __cdecl my_drawline(const u8 *src)
     if (n > 3) { before = after - 2 * pitch; n = 2; }
     if (n < 1) return;
     __try {
-        if (!out_unit) { detect_unit(src, before); if (out_unit <= 0) return; }
+        /* 判定に使う行は、拡大しない画面（1 倍）だと出力の先頭より前を指すことがある。読めなければその行は飛ばす */
+        if (!out_unit) {
+            __try { detect_unit(src, before); } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+            if (out_unit <= 0) return;
+        }
         if (hi_n) {
             /* 試験用: かかった時間を記録（ログがあるときだけ） */
             static LARGE_INTEGER fq; static double tsum; static u32 tframes, tlast;
@@ -959,7 +1008,7 @@ static void __cdecl my_drawline(const u8 *src)
                 if (tframes >= 10) { LOG("重ね描き: 描き直した画面 10 回の平均 %.3f ms（字 %d、frame %u）", tsum * 1000 / tframes, hi_n, hi_frame); tsum = 0; tframes = 0; }
             }
         }
-    } __except (EXCEPTION_EXECUTE_HANDLER) { out_unit = -1; LOG("重ね描きで例外。細かい字はやめる"); }
+    } __except (exc_note(GetExceptionInformation()), EXCEPTION_EXECUTE_HANDLER) { out_unit = -1; LOG("重ね描きで例外。細かい字はやめる（%08x 番地 %08x 読み書き先 %08x、行 %u 単位 %d 前 %p 後 %p pitch %d）", exc_code, exc_addr, exc_data, line, out_unit, before, after, pitch); }
 }
 
 static void blit_j(const Ctx *c, const u16 *rows, int h, s32 x, s32 y)
@@ -1386,11 +1435,28 @@ static int tail_match(const char *path, const char *name)
     return 1;
 }
 
+/* Steam 版の DOSBox の設定は拡大方法が super2xsai（にじませる拡大）。にじませる拡大は 1 行ずつ描かないので、
+   細かい字の重ね描き（my_drawline）が働かない。DOSBox が設定を読んだ後（RENDER_Init の後のファイルを開くとき）、
+   同じ倍率の normal に替える。画面の大きさが替わるとき（ゲームが画面の型を決めるとき）から効く。
+   render.scale は size, inMode, outMode, op, ... outPitch の並び（size = outPitch - 0x28、op = outPitch - 0x1C） */
+static int scaler_checked;
+static void force_normal_scaler(void)
+{
+    volatile u32 *size = (volatile u32 *)(DB_OUT_PITCH - 0x28), *op = (volatile u32 *)(DB_OUT_PITCH - 0x1c);
+    u32 o = *op;
+    if (o >= 1 && o <= 6 && (*size == 2 || *size == 3)) {   /* advmame hq 2xsai super2xsai supereagle など */
+        *op = 0;
+        LOG("拡大方法 %u（%u 倍）を normal に替えた", o, *size);
+        scaler_checked = 1;
+    }
+}
+
 static void *__cdecl my_fopen(const char *path, const char *mode)
 {
     void *fp = r_fopen(path, mode);
     int i, exe;
     const RFile *rf = 0, *pf = 0;
+    if (!scaler_checked && hi_inited) force_normal_scaler();
     if (!fp || !path) return fp;
     exe = tail_match(path, "FALL.EXE");
     if (!exe && mode && !strchr(mode, 'w') && !strchr(mode, 'a')) {
@@ -1483,18 +1549,29 @@ static void put32(u32 addr, u32 val)
     VirtualProtect((void *)addr, 4, old, &old);
 }
 
+/* その版の DOSBox か（命令の中の番地と IAT で確かめる） */
+static int match_dosbox(const DbxAddr *a, HMODULE crt)
+{
+    u8 loopcall[7] = {0xff, 0x14, 0x85};
+    *(u32 *)(loopcall + 3) = a->cb_handlers;
+    if (IsBadReadPtr((void *)a->loopcall, 7) || memcmp((void *)a->loopcall, loopcall, 7)) return 0;
+    if (IsBadReadPtr((void *)a->iat_fclose, 0x40)) return 0;
+    if (*(void **)a->iat_fopen != (void *)GetProcAddress(crt, "fopen")) return 0;
+    if (*(void **)a->iat_fread != (void *)GetProcAddress(crt, "fread")) return 0;
+    if (*(void **)a->iat_fseek != (void *)GetProcAddress(crt, "fseek")) return 0;
+    if (*(void **)a->iat_ftell != (void *)GetProcAddress(crt, "ftell")) return 0;
+    if (*(void **)a->iat_fclose != (void *)GetProcAddress(crt, "fclose")) return 0;
+    return 1;
+}
+
 static int check_dosbox(void)
 {
-    static const u8 loopcall[7] = {0xff, 0x14, 0x85, 0x60, 0xb4, 0x75, 0x00};
     HMODULE crt = GetModuleHandleA("msvcrt.dll");
+    int i;
     if ((uintptr_t)GetModuleHandleA(NULL) != 0x400000 || !crt) return 0;
-    if (IsBadReadPtr((void *)DB_LOOPCALL, 7) || memcmp((void *)DB_LOOPCALL, loopcall, 7)) return 0;
-    if (*(void **)IAT_FOPEN != (void *)GetProcAddress(crt, "fopen")) return 0;
-    if (*(void **)IAT_FREAD != (void *)GetProcAddress(crt, "fread")) return 0;
-    if (*(void **)IAT_FSEEK != (void *)GetProcAddress(crt, "fseek")) return 0;
-    if (*(void **)IAT_FTELL != (void *)GetProcAddress(crt, "ftell")) return 0;
-    if (*(void **)IAT_FCLOSE != (void *)GetProcAddress(crt, "fclose")) return 0;
-    return 1;
+    for (i = 0; i < (int)(sizeof dbx_builds / sizeof dbx_builds[0]); i++)
+        if (match_dosbox(&dbx_builds[i], crt)) { dbx = &dbx_builds[i]; LOG("%s", dbx->name); return 1; }
+    return 0;
 }
 
 static void load_blob(HMODULE self)
@@ -1551,7 +1628,8 @@ static void install(HMODULE self)
     put32(IAT_FTELL, (u32)my_ftell); put32(IAT_FCLOSE, (u32)my_fclose);
     /* 細かい字: VGA_DrawPart の call [RENDER_DrawLine] を差し替える（字体が無い・命令が違うときはしない） */
     {
-        static const u8 call[6] = {0xff, 0x15, 0x50, 0x16, 0xef, 0x01};
+        u8 call[6] = {0xff, 0x15};
+        *(u32 *)(call + 2) = DB_RENDER_LINE;
         if (HIF->full && !memcmp((void *)DB_DRAWLINE_CALL1, call, 6) && !memcmp((void *)DB_DRAWLINE_CALL2, call, 6)) {
             u32 at[2] = {DB_DRAWLINE_CALL1, DB_DRAWLINE_CALL2};
             int k;
