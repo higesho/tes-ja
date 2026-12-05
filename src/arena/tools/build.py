@@ -74,6 +74,22 @@ def build_exe(ja):
         except UnicodeEncodeError: over.append((id_, 'EUC')); continue
         if len(b) > lim: over.append((id_, len(b), lim)); continue
         ents.append((int(id_[1:], 16), en.encode('latin1'), b))
+    # メインクエストの寺院の名前の照合: ゲームは "%tem"（いま居る寺院の名前）を
+    # "Brotherhood of Seth" などと比べる。寺院の名前は "Brotherhood of " と "Seth" の
+    # 2 つの文字列をつないで作られ、それぞれ訳の余りが 0x80 で埋まっているので、
+    # 比べる側の文字列も同じ形（部品ごとに 0x80 で埋めてつないだもの）にする
+    mem = {}
+    for r in load_en('exe.tsv'):
+        e = unesc(r[1]).encode('latin1')
+        j = next((b for o, _, b in ents if o == int(r[0][1:], 16)), e)
+        mem[r[0]] = j + b'\x80' * (len(e) - len(j))
+    for id_, parts in (('x43c30', ('x365ef', 'x3667c')), ('x43c44', ('x365ff', 'x366c6'))):
+        e = next(unesc(r[1]) for r in load_en('exe.tsv') if r[0] == id_).encode('latin1')
+        j = b''.join(mem[p] for p in parts)
+        assert len(j) == len(e), (id_, len(j), len(e))
+        if j != e:
+            ents = [x for x in ents if x[0] != int(id_[1:], 16)]
+            ents.append((int(id_[1:], 16), e, j))
     out = bytearray(b'ARJE' + struct.pack('<I', len(ents)))
     for off, e, j in ents:
         out += struct.pack('<IHH', off, len(e), len(j)) + e + j
