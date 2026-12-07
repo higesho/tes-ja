@@ -215,6 +215,26 @@ def run(name, spec):
         data.append((x, y, rw, rh, px))
     return data
 
+def run_cif(name, frames):
+    """CIF の枠を丸ごと描き直す（OUTPROV.CIF）。返すのは (枠の番号, x, y, w, h, 画素) の並び。
+    画素は 0 が透明、原作の画素は含まない。pics.bin では名前を「名前#枠番号」にして入れる"""
+    out = []
+    for k, x, y, w, t in frames:
+        P = Pic(320, 200, bytearray(320 * 200), None)
+        P.text(x, y, w, t, '12b', 20, 'c', outline=206, nowrap=True, lh=12)
+        ch = [i for i in range(320 * 200) if P.p[i]]
+        xs = [i % 320 for i in ch]; ys = [i // 320 for i in ch]
+        fx, fy, fw, fh = min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        px = bytes(P.p[(fy + j) * 320 + fx + i] for j in range(fh) for i in range(fw))
+        out.append((k, fx, fy, fw, fh, px))
+    out.sort()
+    os.makedirs(OUTD, exist_ok=True)
+    for k, fx, fy, fw, fh, px in out:
+        im = Image.frombytes('P', (fw, fh), px)
+        im.putpalette(bytes([0, 0, 0] * 20 + [220, 175, 20] + [0, 0, 0] * 185 + [40, 25, 8] + [0, 0, 0] * 49))
+        im.convert('RGB').resize((fw * 4, fh * 4), Image.NEAREST).save(os.path.join(OUTD, '%s_%d.png' % (name, k)))
+    return out
+
 if __name__ == '__main__':
     import pics_spec
     importlib.reload(pics_spec)
@@ -230,6 +250,10 @@ if __name__ == '__main__':
             if n not in allp: allp[n] = run(n, pics_spec.SPEC[n])
     out = bytearray(b'ARJX')
     items = [(n, r) for n in allp for r in allp[n]]
+    for cn, frames in pics_spec.CIF.items():
+        for k, x, y, w, h, px in run_cif(cn, frames):
+            items.append(('%s#%d' % (cn, k), (x, y, w, h, px)))
+        print(cn, len(frames), '枚の枠')
     out += struct.pack('<I', len(items))
     for n, (x, y, w, h, px) in items:
         out += n.encode('ascii').ljust(13, bytes(1)) + struct.pack('<4H', x, y, w, h) + px

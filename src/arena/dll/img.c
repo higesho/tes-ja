@@ -118,6 +118,60 @@ static int NameEq(const uint8_t *field, const char *name)
     return !lstrcmpiA(b, name);
 }
 
+/* 名前の欄が「name#枠番号」（CIF の枠を丸ごと描き直したもの）なら枠番号、違えば -1 */
+static int CifFrame(const uint8_t *field, const char *name)
+{
+    char b[14];
+    int l = lstrlenA(name);
+    memcpy(b, field, 13); b[13] = 0;
+    if (l > 11 || b[l] != '#' || b[l + 1] < '0' || b[l + 1] > '9') return -1;
+    b[l] = 0;
+    if (lstrcmpiA(b, name)) return -1;
+    return b[l + 1] - '0';
+}
+
+/* 描き直した枠の (x, y, w, h, 画素) を探す。画素は 0 が透明 */
+static const uint8_t *CifFind(const char *name, int frame)
+{
+    uint32_t cnt = *(uint32_t *)(g_pics + 4), p = 8, k;
+    for (k = 0; k < cnt && p + 21 <= g_picsize; k++) {
+        uint16_t pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19);
+        if (CifFrame(g_pics + p, name) == frame) return g_pics + p + 13;
+        p += 21 + pw * ph;
+    }
+    return NULL;
+}
+
+/* CIF（12 バイトの頭＋中身の枠が続く）の枠を、描き直したものは無圧縮の枠に差し替える。
+   ゲームは枠を頭の長さでたどり、頭の位置・大きさで描くので、大きさが変わってもよい */
+static uint8_t *CifPatch(const char *name, const uint8_t *d, uint32_t n, uint32_t *outn)
+{
+    uint32_t p = 0, o = 0, cap = n + 16384;
+    uint8_t *out = (uint8_t *)malloc(cap);
+    int k = 0;
+    while (p + 12 <= n) {
+        uint16_t ln = *(uint16_t *)(d + p + 10), fl = *(uint16_t *)(d + p + 8);
+        const uint8_t *f = CifFind(name, k);
+        uint32_t need = f ? 12u + *(uint16_t *)(f + 4) * *(uint16_t *)(f + 6) : 12u + ln;
+        if (p + 12 + ln > n) break;
+        if (o + need > cap) { cap = o + need + 16384; out = (uint8_t *)realloc(out, cap); }
+        if (f) {
+            uint16_t fw = *(uint16_t *)(f + 4), fh = *(uint16_t *)(f + 6);
+            memcpy(out + o, f, 8);
+            *(uint16_t *)(out + o + 8) = (uint16_t)(fl & 0xFF00);
+            *(uint16_t *)(out + o + 10) = (uint16_t)(fw * fh);
+            memcpy(out + o + 12, f + 8, fw * fh);
+        } else memcpy(out + o, d + p, need);
+        o += need; p += 12 + ln; k++;
+    }
+    if (p < n) { /* 余りはそのまま */
+        if (o + (n - p) > cap) out = (uint8_t *)realloc(out, o + (n - p));
+        memcpy(out + o, d + p, n - p); o += n - p;
+    }
+    *outn = o;
+    return out;
+}
+
 /* 名前の差分があれば、新しい中身（malloc）を返す。なければ NULL */
 uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *outn)
 {
@@ -126,6 +180,8 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
     uint16_t flags = 0, len = 0;
     uint8_t *pix = NULL, *out;
     if (!g_pics) return NULL;
+    for (k = 0; k < 10; k++)
+        if (CifFind(name, (int)k)) return CifPatch(name, d, n, outn);
     cnt = *(uint32_t *)(g_pics + 4);
     for (k = 0; k < cnt && p + 21 <= g_picsize; k++) {
         uint16_t pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19);
@@ -190,7 +246,7 @@ int Img_Has(const char *name)
     cnt = *(uint32_t *)(g_pics + 4);
     for (k = 0; k < cnt && p + 21 <= g_picsize; k++) {
         uint16_t pw = *(uint16_t *)(g_pics + p + 17), ph = *(uint16_t *)(g_pics + p + 19);
-        if (NameEq(g_pics + p, name)) return 1;
+        if (NameEq(g_pics + p, name) || CifFrame(g_pics + p, name) >= 0) return 1;
         p += 21 + pw * ph;
     }
     return 0;
