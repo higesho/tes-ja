@@ -168,15 +168,16 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
     }
     if (raw >= 0) { *outn = rawsz; return pix; }
     {
-        uint32_t pal = (flags & 0x100) ? 768 : 0, tail = n - (12 + len);
-        if (pal > tail) pal = tail;
-        out = (uint8_t *)malloc(12 + w * h + pal);
+        /* 色の表の後ろの残り（TAMRIEL.MNU の州ごとのクリック判定の型など）もそのまま付ける。
+           落とすと、旅の地図で州を押しても反応しない所ができる */
+        uint32_t tail = n - (12 + len);
+        out = (uint8_t *)malloc(12 + w * h + tail);
         memcpy(out, d, 12);
         *(uint16_t *)(out + 8) = (uint16_t)(flags & 0xFF00);
         *(uint16_t *)(out + 10) = (uint16_t)(w * h);
         memcpy(out + 12, pix, w * h);
-        if (pal) memcpy(out + 12 + w * h, d + 12 + len, pal);
-        *outn = 12 + w * h + pal;
+        if (tail) memcpy(out + 12 + w * h, d + 12 + len, tail);
+        *outn = 12 + w * h + tail;
         free(pix);
         return out;
     }
