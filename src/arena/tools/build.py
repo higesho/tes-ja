@@ -90,6 +90,15 @@ def build_exe(ja):
         if j != e:
             ents = [x for x in ents if x[0] != int(id_[1:], 16)]
             ents.append((int(id_[1:], 16), e, j))
+    # 期限の日付: ゲームは日付の書式（x40838）で作った文から英語の "in th(e year)" を探し、そこから
+    # 後ろ（年）を切り落とす。見つからないと探し続けて止まるので、探す語を訳の「第三紀」に替える
+    key = '第三紀'.encode('euc_jp')
+    assert key in next(b for o, _, b in ents if o == 0x40838)
+    ents.append((0x2DE4A, b'\xB0\x69', b'\xB0' + key[:1]))
+    ents.append((0x2DE56, b'\x6E\x20\x74\x68', key[1:5]))
+    # 旅の案内文: ゲームは折り返す前の長さで保存する。日本語は折り返しで改行が増えて末尾が落ちるので、
+    # 欄の全体（412 バイト）を保存する（add ax,2 → mov ax,412）
+    ents.append((0x279A9, b'\x05\x02\x00', b'\xB8\x9C\x01'))
     out = bytearray(b'ARJE' + struct.pack('<I', len(ents)))
     for off, e, j in ents:
         out += struct.pack('<IHH', off, len(e), len(j)) + e + j

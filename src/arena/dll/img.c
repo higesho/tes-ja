@@ -34,6 +34,42 @@ static void Type04(const uint8_t *s, const uint8_t *e, uint8_t *out, int n)
     while (o < n) out[o++] = 0;
 }
 
+/* Type04 の逆。窓 4096・長さ 3〜18 の LZSS。書いた長さを返す（cap に収まらなければ 0） */
+static uint32_t Pack04(const uint8_t *in, int n, uint8_t *out, uint32_t cap)
+{
+    int *head = (int *)malloc(4096 * sizeof(int)), *prev = (int *)malloc(n * sizeof(int));
+    int i = 0, k, bits = 8;
+    uint32_t o = 0, mp = 0;
+    if (!head || !prev) { free(head); free(prev); return 0; }
+    for (k = 0; k < 4096; k++) head[k] = -1;
+#define HASH(q) (((in[q] << 4) ^ (in[(q) + 1] << 2) ^ in[(q) + 2]) & 0xFFF)
+    while (i < n) {
+        int best = 0, at = 0, tries = 256, c, step;
+        if (o + 3 > cap) { o = 0; break; }
+        if (bits == 8) { mp = o++; out[mp] = 0; bits = 0; }
+        if (i + 3 <= n)
+            for (c = head[HASH(i)]; c >= 0 && i - c < 4096 && tries--; c = prev[c]) {
+                int l = 0;
+                while (l < 18 && i + l < n && in[c + l] == in[i + l]) l++;
+                if (l > best) { best = l; at = c; if (l == 18) break; }
+            }
+        if (best >= 3) {
+            int pos = (at - 18) & 0xFFF;
+            out[o++] = (uint8_t)pos;
+            out[o++] = (uint8_t)(((pos >> 4) & 0xF0) | (best - 3));
+            step = best;
+        } else { out[mp] |= (uint8_t)(1 << bits); out[o++] = in[i]; step = 1; }
+        bits++;
+        while (step--) {
+            if (i + 3 <= n) { int h = HASH(i); prev[i] = head[h]; head[h] = i; }
+            i++;
+        }
+    }
+#undef HASH
+    free(head); free(prev);
+    return o;
+}
+
 static uint8_t HIGH[256], LOWC[256];
 static void InitTables(void)
 {
@@ -227,6 +263,25 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
         /* 色の表の後ろの残り（TAMRIEL.MNU の州ごとのクリック判定の型など）もそのまま付ける。
            落とすと、旅の地図で州を押しても反応しない所ができる */
         uint32_t tail = n - (12 + len);
+        /* ゲームは 64KB を超える絵を読めない（キャラ作成の地図が真っ黒になり、旅の移動も乱れる）。
+           超えるときは 0x04 形式で圧縮する。元に戻せることを確かめてから使う */
+        if (12u + w * h + tail > 0xFFFF) {
+            uint32_t pn;
+            uint8_t *chk = (uint8_t *)malloc(w * h);
+            out = (uint8_t *)malloc(0x10000);
+            pn = Pack04(pix, w * h, out + 12, 0xFFFF - 12 - (tail < 0xF000 ? tail : 0xF000));
+            if (pn) Type04(out + 12, out + 12 + pn, chk, w * h);
+            if (pn && 12 + pn + tail <= 0xFFFF && !memcmp(chk, pix, w * h)) {
+                memcpy(out, d, 12);
+                *(uint16_t *)(out + 8) = (uint16_t)((flags & 0xFF00) | 4);
+                *(uint16_t *)(out + 10) = (uint16_t)pn;
+                if (tail) memcpy(out + 12 + pn, d + 12 + len, tail);
+                *outn = 12 + pn + tail;
+                free(chk); free(pix);
+                return out;
+            }
+            free(chk); free(out);
+        }
         out = (uint8_t *)malloc(12 + w * h + tail);
         memcpy(out, d, 12);
         *(uint16_t *)(out + 8) = (uint16_t)(flags & 0xFF00);
