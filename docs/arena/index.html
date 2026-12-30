@@ -25,7 +25,7 @@
 日本語の字は、DOSBox が画面を拡大して映すときに 14 ドットの細かい字で描くので、読みやすくなっています。
 ゲームのフォルダにファイルを置くだけで日本語になり、外せば英語に戻ります。</p>
 <p>ゲーム本体の「The Elder Scrolls: Arena」は、GOG.com で<strong>無料</strong>で手に入ります。Steam 版でも遊べます。</p>
-<p><a class="dl" href="https://github.com/higesho/tes-ja/releases/tag/arena-v1.12">ダウンロード（GitHub）</a><a class="dl sub" href="https://www.gog.com/en/game/the_elder_scrolls_arena">GOG.com のストア（無料）</a><a class="dl sub" href="https://store.steampowered.com/app/1812290/">Steam のストア</a></p>
+<p><a class="dl" href="https://github.com/higesho/tes-ja/releases/tag/arena-v1.13">ダウンロード（GitHub）</a><a class="dl sub" href="https://www.gog.com/en/game/the_elder_scrolls_arena">GOG.com のストア（無料）</a><a class="dl sub" href="https://store.steampowered.com/app/1812290/">Steam のストア</a></p>
 </section>
 
 <div class="text">
@@ -79,6 +79,7 @@
 
 <h2>更新履歴</h2>
 <ul>
+<li>v1.13 … 町に着いたときの案内文などで、「身を置 くすべて」のように文の途中に余分な空白が入る不具合を直しました。画面の左端からはみ出す文字や、途中で切れた画像データを扱うとき、範囲の外のメモリを読み書きすることがある不具合を直しました。</li>
 <li>v1.12 … DOSBox の設定で画面の拡大方法（scaler）を hq2x・advmame2x・super2xsai などに変えていると、小さな日本語の字が画面の左寄りに重なって出る不具合を直しました。拡大しない設定（scaler=none）で日本語の字の線が欠け、読みにくくなる不具合と、走査線の効果が付く設定（tv2x・scan2x・rgb2x など）で字の周りだけが明るい四角になる不具合も直しました。none・scan2x・rgb2x などでは、14 ドットの細かい字の代わりに 8 ドットの字で表示します。DOSBox の設定を変えていなければ、見た目は v1.11 と同じです。</li>
 <li>v1.11 … 宿屋や宮殿で仕事を頼まれると、依頼の文が出ずにゲームが止まる不具合を直しました。期限の日付を作る処理が原因でした。年の表記は「3E 389年」から「第三紀389年」に変わります。旅で町や村に着いたときの案内文の最後が欠けたり、文字化けしたりする不具合を直しました。キャラクター作成で、出身地を選ぶ地図が真っ黒になる不具合を直しました（v1.9 から）。旅の移動中に地図が消え、アニメの色がおかしくなる不具合も、同じ原因とみて直しています。</li>
 <li>v1.10 … 旅の地図で、今いる州の名前が英語（黄色）で日本語の州名に重なって出ていたのを、日本語にしました。</li>

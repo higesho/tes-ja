@@ -237,7 +237,7 @@ uint8_t *Img_Patch(const char *name, const uint8_t *d, uint32_t n, uint32_t *out
         flags = *(uint16_t *)(d + 8); len = *(uint16_t *)(d + 10);
         if (w <= 0 || h <= 0 || w * h > 64000 || 12u + len > n) return NULL;
         pix = (uint8_t *)malloc(w * h);
-        if ((flags & 0xFF) == 0) memcpy(pix, d + 12, w * h);
+        if ((flags & 0xFF) == 0) { if (12u + w * h > n) { free(pix); return NULL; } memcpy(pix, d + 12, w * h); }
         else if ((flags & 0xFF) == 4) Type04(d + 12, d + 12 + len, pix, w * h);
         else if ((flags & 0xFF) == 8) Type08(d + 14, d + 12 + len, pix, w * h);
         else { free(pix); return NULL; }

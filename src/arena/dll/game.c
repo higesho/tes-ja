@@ -163,12 +163,18 @@ static int NameAt(const uint8_t *in, int i, uint8_t *out, int room, int *w)
     return 0;
 }
 
+/* CB_Wrap が日本語の途中に入れた改行の目印（改行の直前に置く）。ゲームは折り返した文の改行を空白に変えてから、別の文に
+   つないでもう一度折り返すことがある（旅の到着文など）。英語では改行はもと空白だった所なので元に戻るだけだが、
+   日本語では字の間に空白が残るので、「目印＋空白」になっていたら両方取り除く。0x80 以上は幅 0 で描かれない */
+#define WRAPMARK 0x81
+
 /* in を辞書で置き換えて out へ（out は outmax まで）。戻り値は長さ */
 static int Dict_Apply(const uint8_t *in, uint8_t *out, int outmax)
 {
     int i = 0, o = 0, segstart = 1;
     while (in[i] && o < outmax - 1) {
         uint8_t c = in[i];
+        if (c == WRAPMARK && in[i + 1] == ' ') { i += 2; continue; }
         /* 色などの指定（	 と 1 バイト）と改行は写して、切れ端の始まりとする */
         if (c == 0x09 && in[i + 1]) { if (o + 2 >= outmax) break; out[o++] = c; out[o++] = in[i + 1]; i += 2; segstart = 1; continue; }
         if (c == 0x0D || c == 0x0A) { out[o++] = c; i++; segstart = 1; continue; }
@@ -282,14 +288,14 @@ static uint32_t CB_Draw(void)
             if (c >= 0xA1 && buf[i + 1] >= 0xA1) {
                 const uint8_t *g = Font_Glyph(c, buf[i + 1]);
                 int off = h >= 10 ? (h - 8) / 2 : 0, r, k;
-                {   /* 16 ドットで描き直すための記録（描き先の 320 幅の中の位置） */
+                if (x >= 0) {   /* 16 ドットで描き直すための記録（描き先の 320 幅の中の位置） */
                     uint32_t o = rd16(g_dg + V_ROWTBL + y * 2) + off * 320 + x;
                     Hires_Note((int)(o % 320), (int)(o / 320), c, buf[i + 1], col, (uint16_t)(dseg >> 4));
                 }
                 if (g) for (r = 0; r < 8; r++) {
                     if (y + off + r >= 200) break;
                     for (k = 0; k < 8; k++)
-                        if ((g[r] & (0x80 >> k)) && x + k < 320)
+                        if ((g[r] & (0x80 >> k)) && x + k >= 0 && x + k < 320)
                             Put(row + (off + r) * 320 + x + k, col);
                 }
                 x += 8; i += 2; continue;
@@ -304,7 +310,7 @@ static uint32_t CB_Draw(void)
                     uint16_t bits = rd16(gp + r * 2);
                     if (y + r >= 200) break;
                     for (k = 0; k < cw && k < 16; k++)
-                        if ((bits & (0x8000 >> k)) && x + k < 320) Put(row + r * 320 + x + k, col);
+                        if ((bits & (0x8000 >> k)) && x + k >= 0 && x + k < 320) Put(row + r * 320 + x + k, col);
                 }
                 x += cw;
             }
@@ -340,7 +346,7 @@ static int NoTail(const uint8_t *s)
 #define WRAPMAX 4900
 static uint32_t CB_Wrap(void)
 {
-    static uint8_t raw[WRAPMAX + 4], in[WRAPMAX * 2 + 4], out[WRAPMAX * 3];
+    static uint8_t raw[WRAPMAX + 4], in[WRAPMAX * 2 + 4], out[WRAPMAX * 4 + 8];
     uint32_t seg = segbase(S_DS);
     uint16_t si = reg16(R_SI);
     int lim = rd8(g_dg + 0x137E), n = 0, o = 0, line = 0, i;
@@ -352,6 +358,7 @@ static uint32_t CB_Wrap(void)
     for (i = 0; i < n; ) {
         uint8_t c = in[i];
         if (c == 0x0A || c == 0x0D) { out[o++] = c; line = 0; i++; continue; }
+        if (c == WRAPMARK) { out[o++] = c; i++; continue; }
         if (c == ' ') {
             /* 次の語の長さ */
             int j = i + 1, w = 0;
@@ -366,15 +373,15 @@ static uint32_t CB_Wrap(void)
             int need = 2;
             /* 行末に置けない字はその次と一緒に送る */
             if (NoTail(in + i) && IsEuc(in + i + 2)) need = 4;
-            if (line > 0 && line + need > lim && !NoHead(in + i)) { out[o++] = 0x0A; line = 0; }
+            if (line > 0 && line + need > lim && !NoHead(in + i)) { out[o++] = WRAPMARK; out[o++] = 0x0A; line = 0; }
             out[o++] = in[i]; out[o++] = in[i + 1]; line += 2; i += 2;
             continue;
         }
         {   /* 英数字の語（空白・日本語の手前まで） */
             int w = 0;
-            while (in[i + w] && in[i + w] != ' ' && in[i + w] != 0x0A && in[i + w] != 0x0D && !IsEuc(in + i + w)) w++;
+            while (in[i + w] && in[i + w] != ' ' && in[i + w] != 0x0A && in[i + w] != 0x0D && in[i + w] != WRAPMARK && !IsEuc(in + i + w)) w++;
             if (w == 0) { out[o++] = in[i++]; line++; continue; }
-            if (line > 0 && line + w > lim) { out[o++] = 0x0A; line = 0; }
+            if (line > 0 && line + w > lim) { out[o++] = WRAPMARK; out[o++] = 0x0A; line = 0; }
             memcpy(out + o, in + i, w); o += w; line += w; i += w;
         }
     }
