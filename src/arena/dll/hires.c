@@ -24,7 +24,7 @@ typedef void (__cdecl *EndFn)(const uint16_t *);
 static StartFn g_start;          /* GFX_StartUpdate の元（入口を写した踏み台） */
 static uint8_t *g_out;           /* この画面の出力の先頭 */
 static uint32_t g_outpitch;
-static int g_xscale;             /* 横の倍率（出力と色表を突き合わせて決める） */
+static int g_xscale;             /* 横の倍率（CalcXScale） */
 static uint8_t *g_font16;
 
 /* ---- 字の記録 ---- */
@@ -110,8 +110,18 @@ void Hires_Note(int sx, int sy, uint8_t c1, uint8_t c2, uint8_t col, uint16_t se
 
 /* ---- 出力へ書く ---- */
 static __inline uint32_t LutOf(uint8_t c) { return R_OUTMODE == 3 ? R_LUT32[c] : R_LUT16[c]; }
+/* 走査線や蛍光体をまねる拡大（tv2x・scan2x・rgb2x など）は、元の 1 点から作る点を、行と列ごとに決まった割合で暗くする。
+   その割合を出力から測っておき、描く字にも同じ割合を掛ける（256 = そのまま） */
+static uint16_t g_sh[8][4][3];
+static uint8_t g_rowj[4096];         /* 出力の行が、元の 1 行から作った行の何行目か */
+static int g_shon;                   /* 1 = 掛ける、2 = 16 ドットの字を描かない（黒い行に横の線が落ちて字が欠けるため） */
+static int g_shok;                   /* 測り終えたか */
 static __inline void PutOut(int x, int y, uint32_t v)
 {
+    if (g_shon) {
+        const uint16_t *s = g_sh[g_rowj[y]][x % g_xscale];
+        v = (v & 0xFF000000) | ((v & 0xFF) * s[0] >> 8) | (((v >> 8 & 0xFF) * s[1] >> 8) << 8) | (((v >> 16 & 0xFF) * s[2] >> 8) << 16);
+    }
     uint8_t *p = g_out + y * g_outpitch;
     if (R_OUTMODE == 3) ((uint32_t *)p)[x] = v; else ((uint16_t *)p)[x] = (uint16_t)v;
 }
@@ -121,26 +131,15 @@ static __inline uint32_t GetOut(int x, int y)
     return R_OUTMODE == 3 ? ((uint32_t *)p)[x] : ((uint16_t *)p)[x];
 }
 
-/* 横の倍率を決める: 出力の 1 行と拡大前の 1 行を見比べて、いちばん合う倍率 */
-static int GuessXScale(const uint8_t *src, uint32_t cpitch, const int *rowstart, int h, int w)
+/* 横の倍率を決める。DOSBox の拡大はどれも縦横同じ倍率なので、1 行が何行に広がるかの最小の数（aspect=true で
+   足される行を除いた数）から求める。元の画面が横だけ・縦だけ倍に作られている画面のぶんは、縦横の比で直す。
+   色を見比べて決めると、hq2x や super2xsai のように周りの点と色を混ぜる拡大で取り違える */
+static int CalcXScale(int w, int h, int skip)
 {
-    int k, best = 0, bestn = -1000000, y;
-    for (k = 1; k <= 4; k++) {
-        int n = 0;
-        for (y = 10; y < h; y += 37) {
-            int x;
-            if (rowstart[y] < 0) continue;
-            for (x = 1; x + 1 < w; x++) {
-                const uint8_t *s = src + y * cpitch;
-                /* 色の境目だけを見る（平らな所はどの倍率でも合ってしまう） */
-                if (s[x] == s[x - 1]) continue;
-                if (GetOut(x * k, rowstart[y]) == LutOf(s[x])) n++; else n--;
-            }
-        }
-        if (n > bestn) { bestn = n; best = k; }
-    }
-    /* 境目が少なすぎる（真っ黒な画面など）ときは決めずに次の画面で測る */
-    return bestn >= 20 ? best : 0;
+    int y, m = 0, k, bpp = R_OUTMODE == 3 ? 4 : 2;
+    for (y = skip; y < h + skip; y++) { int n = SCALER_ASPECT[y]; if (n && (!m || n < m)) m = n; }
+    k = m * h * 320 / (200 * w);
+    return k > 0 && (uint32_t)(k * w * bpp) <= g_outpitch ? k : 0;
 }
 
 static const uint8_t *g_src;
@@ -516,8 +515,78 @@ static void Paint(const Glyph *g, const uint8_t *m, int x, int y)
     }
 }
 
+/* 周りの点と色を混ぜる拡大（2xsai など）では、8 ドットの字の色が升の外へ 1 ドットにじみ、16 ドットの字を描いても残る。
+   字を描いた後、升の周り 1 ドットのうち、どの字の升にも入らない点を元の画面の色に戻す */
+static uint8_t g_cell[200][320];     /* 1 = 字の升 */
+static void CellMark(int x, int y)
+{
+    int r, k;
+    for (r = y; r < y + 8; r++) for (k = x; k < x + 8; k++) if (r >= 0 && r < 200 && k >= 0 && k < 320) g_cell[r][k] = 1;
+}
+static void RingClear(int x, int y)
+{
+    int r, k, i, t, oy, o1, xm = g_sxm * g_xscale;
+    for (r = y - 1; r <= y + 8; r++) for (k = x - 1; k <= x + 8; k++) {
+        if (r < 0 || r >= 200 || k < 0 || k >= 320 || g_cell[r][k] || g_cur[r * 320 + k]) continue;
+        for (t = r * g_sym; t < g_h && g_rowstart[t] < 0; t++) ;
+        oy = g_rowstart[t];
+        for (t = (r + 1) * g_sym; t < g_h && g_rowstart[t] < 0; t++) ;
+        o1 = g_rowstart[t];
+        for (; oy < o1; oy++) for (i = 0; i < xm; i++) PutOut(k * xm + i, oy, LutOf(g_src[r * g_sym * g_cp + k * g_sxm]));
+    }
+}
+
+/* 拡大の行と列ごとの割合を測る。前の画面で字を描いた升は見ない。どの割合も 98% 以上の点で合ったときだけ使う */
+static void MeasureShade(int w, int h)
+{
+    static uint32_t so[8][4][3], ss[8][4][3], n[8][4][3];
+    int y, x, i, c, j, pass, used = 0, off = 0;
+    uint32_t good = 0, all = 0;
+    if (R_OUTMODE != 3 || g_xscale > 4) { g_shok = 1; return; }
+    memset(so, 0, sizeof so); memset(ss, 0, sizeof ss); memset(n, 0, sizeof n);
+    for (pass = 0; pass < 2; pass++) {
+        for (y = 0; y < h; y++) {
+            int t, o0 = g_rowstart[y], o1;
+            if (o0 < 0) continue;
+            for (t = y + 1; t < h && g_rowstart[t] < 0; t++) ;
+            o1 = g_rowstart[t];
+            if (o1 - o0 > 8) { g_shok = 1; return; }
+            for (x = 0; x < w; x++) {
+                uint32_t v;
+                if (g_cell[y * 200 / h][x * 320 / w]) continue;
+                v = LutOf(g_src[y * g_cp + x]);
+                if (!(v & 0xE0E0E0)) continue;
+                for (j = 0; j < o1 - o0; j++) for (i = 0; i < g_xscale; i++) {
+                    uint32_t o = GetOut(x * g_xscale + i, o0 + j);
+                    for (c = 0; c < 3; c++) {
+                        int a = v >> (c * 8) & 0xFF, b = o >> (c * 8) & 0xFF;
+                        if (a < 48) continue;
+                        if (!pass) { ss[j][i][c] += a; so[j][i][c] += b; n[j][i][c]++; }
+                        else { int d = (a * g_sh[j][i][c] >> 8) - b; all++; if (d >= -6 && d <= 6) good++; }
+                    }
+                }
+            }
+        }
+        if (pass) break;
+        for (j = 0; j < 8; j++) for (i = 0; i < g_xscale; i++) for (c = 0; c < 3; c++) {
+            if (!n[j][i][c]) { g_sh[j][i][c] = 256; continue; }
+            if (n[j][i][c] < 200) return;                  /* 明るい点が足りない。次の画面で測る */
+            used++;
+            g_sh[j][i][c] = (uint16_t)((so[j][i][c] * 256.0) / ss[j][i][c] + 0.5);
+            if (g_sh[j][i][c] < 100) off = 2;                  /* ほとんど黒い行や色がある */
+            else if (g_sh[j][i][c] < 250 || g_sh[j][i][c] > 262) { if (!off) off = 1; }
+            else g_sh[j][i][c] = 256;
+        }
+        if (used < g_xscale * 3) return;
+    }
+    if (good < all / 100 * 98) return;
+    g_shok = 1; g_shon = off;
+    if (off) LogF("暗くする割合 行0 %d,%d,%d 行1 %d,%d,%d", g_sh[0][0][0], g_sh[0][0][1], g_sh[0][0][2], g_sh[1][0][0], g_sh[1][0][1], g_sh[1][0][2]);
+}
+
 static void PaintAt(Glyph *g, const uint8_t *m, int x, int y)
 {
+    CellMark(x, y);
     g->now = 1; g->npx = (int16_t)x; g->npy = (int16_t)y;
     Paint(g, m, x, y);
 }
@@ -558,19 +627,37 @@ static void ForceRedrawFlush(void)
 static void DrawAll(void)
 {
     uint32_t h = R_SRC_HEIGHT, w = R_SRC_WIDTH, cp = R_CACHEPITCH;
-    int y, oy = 0, i, searched = 0;
+    int y, oy = 0, i, searched = 0, skip;
     DWORD now = GetTickCount();
     if (!g_out || h == 0 || h > 1024 || w < 320 || R_OUTMODE == 0) return;
     g_src = R_CACHEREAD - cp * h; g_cp = cp; g_h = (int)h;
-    for (y = 0; y < (int)h; y++) { int n = SCALER_ASPECT[y]; g_rowstart[y] = n ? oy : -1; oy += n; }
+    /* 周りの行を見る拡大（advmame・hq・sai など）では、DOSBox の表の先頭に 0 が 1 つ入り、行が 1 つずれる */
+    skip = SCALER_ASPECT[0] ? 0 : 1;
+    for (y = 0; y < (int)h; y++) { int n = SCALER_ASPECT[y + skip], j; g_rowstart[y] = n ? oy : -1; for (j = 0; j < n && oy + j < 4096; j++) g_rowj[oy + j] = (uint8_t)(j < 8 ? j : 7); oy += n; }
     g_rowstart[h] = oy;
     {   static uint32_t lw, lh, lp;
-        if (w != lw || h != lh || g_outpitch != lp) { g_xscale = 0; lw = w; lh = h; lp = g_outpitch; }
+        if (w != lw || h != lh || g_outpitch != lp) { g_xscale = 0; g_shon = g_shok = 0; lw = w; lh = h; lp = g_outpitch; }
     }
-    if (!g_xscale) { g_xscale = GuessXScale(g_src, cp, g_rowstart, h, w); if (g_xscale) LogF("倍率 %d src %ux%u 出力の行数 %d", g_xscale, w, h, oy); }
-    if (g_xscale <= 0) return;
+    if (g_xscale < 0) return;            /* 描き直しで例外が起きた。画面の形が変わるまで休む */
+    {   int k = CalcXScale((int)w, (int)h, skip);
+        if (k != g_xscale) LogF("倍率 %d ずれ %d src %ux%u 出力の行数 %d", k, skip, w, h, oy);
+        if (k != g_xscale) g_shon = g_shok = 0;
+        g_xscale = k;
+    }
+    if (!g_xscale) return;
     g_sxm = w / 320; if (g_sxm < 1) g_sxm = 1;
     g_sym = h / 200; if (g_sym < 1) g_sym = 1;
+    /* 拡大しない設定（scaler=none）では 8 ドットの升に 16 ドットの字は入らず、間引くと字が崩れる。
+       ゲームが描いた 8 ドットの字のままにする */
+    if (g_sxm * g_xscale < 2 || oy < 400 || oy > 4096) return;
+    if (!g_shok && !skip && !(g_frame & 7)) {
+        MeasureShade((int)w, (int)h);
+        if (g_shon == 2) {               /* 測る前に描いた字があれば、DOSBox に描き直させる */
+            for (i = 0; i < MAXG; i++) if (g_gl[i].was) { ForceRedraw(g_gl[i].px, g_gl[i].py); g_gl[i].was = 0; }
+            ForceRedrawFlush();
+        }
+    }
+    if (g_shon == 2) return;
     CursorMask();
     QFlush();
     {   uint32_t dg = Game_DG(); uint16_t qs = dg ? rd16(dg + D_QBUF) : 0;
@@ -578,6 +665,7 @@ static void DrawAll(void)
     }
     TrackShifts();
     for (i = 0; i < MAXG; i++) g_gl[i].now = 0;
+    memset(g_cell, 0, sizeof g_cell);
     for (i = 0; i < MAXG; i++) {
         Glyph *g = &g_gl[i];
         const uint8_t *m;
@@ -605,13 +693,13 @@ static void DrawAll(void)
         }
         g->painted = (uint8_t)(r == 1);
         if (r == 1) { g->last = now; PaintAt(g, m, g->x, g->y); continue; }
-        if (r == 2) { g->last = now; continue; }
+        if (r == 2) { g->last = now; CellMark(g->x, g->y); continue; }
         /* 別の所へ写されているかもしれない */
         d = DispOf(g->seg, 0);
         if (d && d->ok) {
             r = Match(g, m, g->x + d->dx, g->y + d->dy);
             if (r == 1) { g->last = now; PaintAt(g, m, g->x + d->dx, g->y + d->dy); continue; }
-            if (r == 2) { g->last = now; continue; }
+            if (r == 2) { g->last = now; CellMark(g->x + d->dx, g->y + d->dy); continue; }
         }
         /* 探すのは 1 画面に 8 回まで。この画面でずれを決め直した描き先の字と、少し前に探して見つからなかった字は探さない。
            探すのは、10 秒以内に描けた字か、いま描き先にある字（巻物を戻して、しばらく見えなかった行がまた見えたときのため） */
@@ -631,6 +719,7 @@ static void DrawAll(void)
            送られてまた見えたときのために残す（探しはしないが、同じ描き先のずれが決まれば描く） */
         if (now - g->last > 10000 && !SrcStill(g, m)) { if (g_trace) LogF("捨てる %d,%d seg %04X", g->x, g->y, g->seg); if (g_at[g->y * 320 + g->x] == i + 1) g_at[g->y * 320 + g->x] = 0; g->used = 0; }
     }
+    if (skip) for (i = 0; i < MAXG; i++) if (g_gl[i].now) RingClear(g_gl[i].npx, g_gl[i].npy);
     QPaint();
 #ifdef ARJP_TEST
     if (1) {   /* 試験: dump.req があれば記録を全部書き出す */
